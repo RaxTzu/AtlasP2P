@@ -24,7 +24,6 @@ export async function GET() {
         {
           status: 'unhealthy',
           error: 'Database connection failed',
-          details: error.message,
           timestamp: new Date().toISOString(),
         },
         { status: 503 }
@@ -46,7 +45,6 @@ export async function GET() {
       {
         status: 'unhealthy',
         error: 'Internal server error',
-        details: error instanceof Error ? error.message : 'Unknown error',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }

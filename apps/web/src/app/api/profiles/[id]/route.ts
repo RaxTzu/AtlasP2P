@@ -44,10 +44,21 @@ export async function GET(
   // Check if user is the owner (to show pending changes)
   const { data: { user } } = await supabase.auth.getUser()
 
-  // Only show pending changes to the owner
   if (!user || profile.user_id !== user.id) {
-    // Remove pending_changes from response for non-owners
-    const { pending_changes, pending_submitted_at, has_pending_changes, ...publicProfile } = profile
+    // Private profiles are visible to their owner only
+    if (!profile.is_public) {
+      return NextResponse.json(
+        { error: 'Profile not found' },
+        { status: 404 }
+      )
+    }
+
+    // Non-owners never see pending changes or moderation internals
+    const {
+      pending_changes, pending_submitted_at, has_pending_changes,
+      moderated_by, moderation_notes, avatar_rejected_reason,
+      ...publicProfile
+    } = profile
     return NextResponse.json(publicProfile)
   }
 
@@ -162,7 +173,7 @@ export async function PUT(
     if (updateError) {
       console.error('Profile update error:', updateError)
       return NextResponse.json(
-        { error: 'Failed to submit changes', details: updateError.message },
+        { error: 'Failed to submit changes' },
         { status: 500 }
       )
     }
@@ -182,7 +193,7 @@ export async function PUT(
     if (insertError) {
       console.error('Profile insert error:', insertError)
       return NextResponse.json(
-        { error: 'Failed to create profile', details: insertError.message },
+        { error: 'Failed to create profile' },
         { status: 500 }
       )
     }
@@ -190,7 +201,7 @@ export async function PUT(
     // Some other error occurred
     console.error('Profile fetch error:', profileError)
     return NextResponse.json(
-      { error: 'Failed to fetch profile', details: profileError.message },
+      { error: 'Failed to fetch profile' },
       { status: 500 }
     )
   }

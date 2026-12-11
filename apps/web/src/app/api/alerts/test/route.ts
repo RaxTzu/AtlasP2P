@@ -55,6 +55,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Only send to the account email or an email on the user's own alerts,
+    // so this cannot relay mail to arbitrary addresses
+    if (testEmail !== user.email) {
+      const { data: ownSubscription } = await supabase
+        .from('alert_subscriptions')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('email', testEmail)
+        .limit(1)
+        .maybeSingle();
+
+      if (!ownSubscription) {
+        return NextResponse.json(
+          { error: 'Test emails can only be sent to your account email or an alert email you configured.' },
+          { status: 400 }
+        );
+      }
+    }
+
     const result = await testEmailNotification(testEmail);
     return NextResponse.json({
       success: result.success,

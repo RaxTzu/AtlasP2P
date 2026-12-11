@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { getChainConfig, getChain } from '@atlasp2p/config';
+import { isPublicIp } from './ip-safety';
 
 // Lazy load secp256k1 to avoid WASM loading errors at module import time
 let eccCache: any = null;
@@ -589,6 +590,11 @@ export async function verifyHttpFile(
       };
     }
 
+    // The server fetches this address: never let it reach private networks
+    if (process.env.NODE_ENV !== 'development' && !isPublicIp(nodeIp)) {
+      return { valid: false, error: 'Node IP is not publicly routable' };
+    }
+
     // Construct the verification URL
     const url = `http://${nodeIp}:8080/.well-known/node-verify/${challenge}`;
 
@@ -599,6 +605,7 @@ export async function verifyHttpFile(
     const response = await fetch(url, {
       method: 'GET',
       signal: controller.signal,
+      redirect: 'manual', // a redirect could point at an internal host
       headers: {
         'User-Agent': 'AtlasP2P-Verifier/1.0',
       },
@@ -622,7 +629,7 @@ export async function verifyHttpFile(
     if (content.trim() !== expectedContent) {
       return {
         valid: false,
-        error: `Challenge content mismatch. Expected: "${expectedContent}", Got: "${content.trim()}"`,
+        error: `Challenge content mismatch. Expected: "${expectedContent}"`,
       };
     }
 

@@ -1,5 +1,7 @@
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { NextRequest } from 'next/server';
+import { isIP } from 'node:net';
+import { timingSafeEqual } from 'node:crypto';
 import { getAnonymousRateLimit, getAuthenticatedRateLimit } from './config-overrides';
 
 /**
@@ -33,43 +35,40 @@ export async function rateLimit(
   config: RateLimitConfig
 ): Promise<RateLimitResult> {
   const supabase = await createClient();
+  // rate_limits is service-role only (RLS), so read and write it with the admin client
+  const adminClient = createAdminClient();
 
-  // Get user ID if authenticated
   const { data: { user } } = await supabase.auth.getUser();
-  const userId = user?.id;
-
-  // Get IP address from headers
-  const ip = request.headers.get('x-forwarded-for')?.split(',')[0] ||
-              request.headers.get('x-real-ip') ||
-              'unknown';
-
-  const windowStart = new Date(Date.now() - config.windowMs);
-
-  // Check existing rate limit
-  const { data: existing } = await supabase
-    .from('rate_limits')
-    .select('*')
-    .eq('endpoint', endpoint)
-    .gte('window_start', windowStart.toISOString())
-    .or(userId ? `user_id.eq.${userId}` : `ip_address.eq.${ip}`)
-    .single();
+  const userId = user?.id ?? null;
+  const ip = getClientIP(request);
+  const ipAddress = ip === 'unknown' ? null : ip;
 
   const now = new Date();
-  const resetAt = new Date(windowStart.getTime() + config.windowMs);
+  const windowStart = new Date(now.getTime() - config.windowMs);
+
+  let query = adminClient
+    .from('rate_limits')
+    .select('id, request_count, window_start')
+    .eq('endpoint', endpoint)
+    .gte('window_start', windowStart.toISOString());
+  if (userId) {
+    query = query.eq('user_id', userId);
+  } else {
+    query = ipAddress ? query.eq('ip_address', ipAddress) : query.is('ip_address', null).is('user_id', null);
+  }
+  const { data: existing } = await query
+    .order('window_start', { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
   if (existing) {
-    const remaining = config.maxRequests - existing.request_count;
+    const resetAt = new Date(new Date(existing.window_start).getTime() + config.windowMs);
 
     if (existing.request_count >= config.maxRequests) {
-      return {
-        allowed: false,
-        remaining: 0,
-        resetAt
-      };
+      return { allowed: false, remaining: 0, resetAt };
     }
 
-    // Increment counter
-    await supabase
+    await adminClient
       .from('rate_limits')
       .update({
         request_count: existing.request_count + 1,
@@ -79,26 +78,26 @@ export async function rateLimit(
 
     return {
       allowed: true,
-      remaining: remaining - 1,
+      remaining: config.maxRequests - existing.request_count - 1,
       resetAt
     };
   }
 
-  // Create new rate limit record
-  await supabase
+  // Start a new window now
+  await adminClient
     .from('rate_limits')
     .insert({
       user_id: userId,
-      ip_address: userId ? null : ip,
+      ip_address: userId ? null : ipAddress,
       endpoint,
       request_count: 1,
-      window_start: windowStart.toISOString()
+      window_start: now.toISOString()
     });
 
   return {
     allowed: true,
     remaining: config.maxRequests - 1,
-    resetAt
+    resetAt: new Date(now.getTime() + config.windowMs)
   };
 }
 
@@ -164,15 +163,8 @@ export async function logAdminAction(
   try {
     const adminClient = createAdminClient();
 
-    let ip = request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-             request?.headers.get('x-real-ip')?.trim() ||
-             null;
-
-    // Strip port if present (e.g., "172.64.215.120:20283" -> "172.64.215.120")
-    if (ip && ip.includes(':') && !ip.includes('[')) {
-      // IPv4 with port - split on last colon
-      ip = ip.split(':')[0];
-    }
+    const clientIp = request ? getClientIP(request) : 'unknown';
+    const ip = clientIp === 'unknown' ? null : clientIp;
 
     const userAgent = request?.headers.get('user-agent') || null;
 
@@ -252,21 +244,22 @@ export function validateFileUpload(file: File): {
 }
 
 /**
- * Check if image is safe (basic check for malicious content)
+ * Detect the image format from its magic bytes.
+ * Use the result as the file extension: never trust the client's file name.
  *
  * @param buffer - Image buffer
- * @returns True if image appears safe
+ * @returns File extension, or null if not a supported image
  */
-export async function isImageSafe(buffer: ArrayBuffer): Promise<boolean> {
+export function detectImageExtension(buffer: ArrayBuffer): 'png' | 'jpg' | 'gif' | 'webp' | null {
   const bytes = new Uint8Array(buffer);
 
-  // Check magic numbers for valid image formats
-  const isPNG = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47;
-  const isJPEG = bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF;
-  const isGIF = bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46;
-  const isWebP = bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) return 'png';
+  if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) return 'jpg';
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'gif';
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'webp';
 
-  return isPNG || isJPEG || isGIF || isWebP;
+  return null;
 }
 
 /**
@@ -318,15 +311,55 @@ export function verifyCsrfToken(request: NextRequest, expectedToken: string): bo
 }
 
 /**
- * Get client IP address from request
+ * Check a server-to-server call (crawler, cron) by its Bearer token.
+ *
+ * Fails closed: with no configured secret, every request is rejected.
+ * Compares in constant time.
  *
  * @param request - Next.js request object
- * @returns IP address string
+ * @param secrets - Accepted tokens; unset (undefined/empty) ones are ignored
+ */
+export function isInternalRequest(request: NextRequest, ...secrets: (string | undefined)[]): boolean {
+  const header = request.headers.get('authorization') ?? '';
+  if (!header.startsWith('Bearer ')) return false;
+  const token = Buffer.from(header.slice('Bearer '.length));
+
+  return secrets.some((secret) => {
+    if (!secret) return false;
+    const expected = Buffer.from(secret);
+    return expected.length === token.length && timingSafeEqual(expected, token);
+  });
+}
+
+/**
+ * Get the client IP address from proxy headers.
+ *
+ * Trust order: CF-Connecting-IP (the proxy drops it unless the request comes
+ * from Cloudflare, see docker/Caddyfile*), then X-Real-IP and the first
+ * X-Forwarded-For entry (both overwritten by Caddy). Ports are stripped and
+ * the result is validated, so the value is safe to use in queries.
+ *
+ * @param request - Next.js request object
+ * @returns IP address string, or 'unknown'
  */
 export function getClientIP(request: NextRequest): string {
-  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-         request.headers.get('x-real-ip')?.trim() ||
-         'unknown';
+  const candidates = [
+    request.headers.get('cf-connecting-ip'),
+    request.headers.get('x-real-ip'),
+    request.headers.get('x-forwarded-for')?.split(',')[0],
+  ];
+
+  for (const raw of candidates) {
+    let ip = raw?.trim();
+    if (!ip) continue;
+    // "1.2.3.4:5678" -> "1.2.3.4", "[::1]:5678" -> "::1"
+    const bracketed = ip.match(/^\[([^\]]+)\](?::\d+)?$/);
+    if (bracketed) ip = bracketed[1];
+    else if ((ip.match(/:/g) || []).length === 1) ip = ip.split(':')[0];
+    if (isIP(ip)) return ip;
+  }
+
+  return 'unknown';
 }
 
 /**

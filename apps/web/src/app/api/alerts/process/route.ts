@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
+import { isInternalRequest } from '@/lib/security';
 import {
   sendNodeAlert,
   NodeAlertData,
@@ -47,12 +48,8 @@ export async function POST(request: NextRequest) {
 
   const adminClient = createAdminClient();
 
-  // Optional: Verify this is an internal call via API key
-  const authHeader = request.headers.get('Authorization');
-  const expectedKey = process.env.ALERTS_PROCESS_KEY;
-
-  // If key is set, require it
-  if (expectedKey && authHeader !== `Bearer ${expectedKey}`) {
+  // Internal only: the crawler calls this with ALERTS_PROCESS_KEY or the service role key
+  if (!isInternalRequest(request, process.env.ALERTS_PROCESS_KEY, process.env.SUPABASE_SERVICE_ROLE_KEY)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

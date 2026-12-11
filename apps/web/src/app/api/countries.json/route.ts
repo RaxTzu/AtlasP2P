@@ -232,8 +232,7 @@ export async function GET(request: NextRequest) {
     console.error('Error fetching countries:', error)
     return NextResponse.json(
       {
-        error: 'Failed to fetch country distribution',
-        details: error.message
+        error: 'Failed to fetch country distribution'
       },
       {
         status: 500,

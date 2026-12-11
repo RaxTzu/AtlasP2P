@@ -78,6 +78,28 @@ data directory. Do these steps in this order:
 7. Tell your users that their emails and password hashes were exposed, and
    force a password reset.
 
+## Hardening in migration 0013 and the web app
+
+- Database functions that change data or do heavy work (`update_admin_setting`,
+  `calculate_*node_metrics`, `save_network_snapshot`) are executable by
+  `service_role` only.
+- RLS write policies no longer let a user skip the API's checks:
+  - tip configs require a verified owner
+  - profiles and API keys are written by the server only
+  - the anonymous insert on `tips` is gone
+  - new verifications must start as `pending`
+- `rateLimit()` now really limits: it uses the service-role client, because
+  `rate_limits` is service-role only.
+- Client IP comes from `getClientIP()`. Caddy drops `CF-Connecting-IP` unless
+  the request comes from a Cloudflare range, so a client cannot spoof its IP
+  during node verification.
+- The server never connects to private, loopback or link-local addresses
+  during node registration or `http_file` verification.
+- `/api/alerts/process` and `/api/cron/snapshots` fail closed. They accept
+  `ALERTS_PROCESS_KEY` / `CRON_SECRET` or the service role key.
+- Avatar file extensions come from the image's magic bytes, not from the file name.
+- API responses no longer include raw database error messages.
+
 ### Report a vulnerability
 
 Open a private security advisory on the GitHub repository. Do not open a public issue.

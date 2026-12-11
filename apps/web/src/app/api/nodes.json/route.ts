@@ -183,8 +183,7 @@ export async function GET(request: NextRequest) {
     console.error('Error fetching nodes:', error)
     return NextResponse.json(
       {
-        error: 'Failed to fetch nodes',
-        details: error.message
+        error: 'Failed to fetch nodes'
       },
       {
         status: 500,

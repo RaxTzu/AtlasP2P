@@ -126,7 +126,7 @@ export async function PUT(
 
   if (updateError) {
     return NextResponse.json(
-      { error: 'Failed to update tip configuration', details: updateError.message },
+      { error: 'Failed to update tip configuration' },
       { status: 500 }
     )
   }

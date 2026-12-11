@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
 import { validateApiKey, extractApiKey, hasScope, ApiScope } from '@/lib/api-keys';
+import { getClientIP } from '@/lib/security';
 
 // ===========================================
 // TYPES
@@ -47,8 +48,8 @@ export async function authenticateApiKey(
   }
 
   // Get client info for logging
-  const ip = request.headers.get('x-forwarded-for')?.split(',')[0] ||
-             request.headers.get('x-real-ip');
+  const clientIp = getClientIP(request);
+  const ip = clientIp === 'unknown' ? null : clientIp;
   const endpoint = request.nextUrl.pathname;
   const method = request.method;
 

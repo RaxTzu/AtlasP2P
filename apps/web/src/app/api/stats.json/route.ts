@@ -203,8 +203,7 @@ export async function GET() {
     console.error('Error fetching stats:', error)
     return NextResponse.json(
       {
-        error: 'Failed to fetch statistics',
-        details: error.message
+        error: 'Failed to fetch statistics'
       },
       {
         status: 500,

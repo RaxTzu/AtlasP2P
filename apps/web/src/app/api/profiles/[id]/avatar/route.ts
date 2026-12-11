@@ -4,11 +4,15 @@ import {
   rateLimit,
   RATE_LIMITS,
   validateFileUpload,
-  isImageSafe,
+  detectImageExtension,
   isUserBanned
 } from '@/lib/security'
 import { writeFile, mkdir } from 'fs/promises'
 import path from 'path'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const CONTENT_TYPES = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' } as const
 
 interface RouteParams {
   params: Promise<{
@@ -31,6 +35,11 @@ export async function POST(
 ) {
   const { id: nodeId } = await params
   const supabase = await createClient()
+
+  // nodeId becomes part of the file name
+  if (!UUID_RE.test(nodeId)) {
+    return NextResponse.json({ error: 'Invalid node ID' }, { status: 400 })
+  }
 
   // Check authentication
   const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -100,16 +109,15 @@ export async function POST(
 
   // Check magic bytes to ensure it's actually an image
   const buffer = await file.arrayBuffer();
-  const isSafe = await isImageSafe(buffer);
-  if (!isSafe) {
+  const fileExt = detectImageExtension(buffer)
+  if (!fileExt) {
     return NextResponse.json(
       { error: 'Invalid image file or potentially malicious content detected' },
       { status: 400 }
     )
   }
 
-  // Generate unique filename
-  const fileExt = file.name.split('.').pop()?.toLowerCase() || 'png'
+  // Extension comes from the magic bytes, never from the client's file name
   const fileName = `${nodeId}-${Date.now()}.${fileExt}`
 
   // Try Supabase Storage first (production), fallback to local (development)
@@ -118,6 +126,7 @@ export async function POST(
       .from('node-avatars')
       .upload(`avatars/${fileName}`, file, {
         cacheControl: '3600',
+        contentType: CONTENT_TYPES[fileExt],
         upsert: false
       })
 

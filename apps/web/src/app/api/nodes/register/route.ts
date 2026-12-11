@@ -4,9 +4,14 @@ import { z } from 'zod'
 import { rateLimit, RATE_LIMITS } from '@/lib/security'
 import { getChainConfig } from '@/config'
 import net from 'net'
+import { isPublicIp } from '@/lib/ip-safety'
 
 const registerNodeSchema = z.object({
-  ip: z.string().ip({ message: 'Invalid IP address' }),
+  ip: z.string().ip({ message: 'Invalid IP address' })
+    // The server connects to this address: never let it reach private networks
+    .refine((ip) => process.env.NODE_ENV === 'development' || isPublicIp(ip), {
+      message: 'IP address must be publicly routable',
+    }),
   port: z.number().int().min(1).max(65535),
 })
 
@@ -139,10 +144,7 @@ export async function POST(request: NextRequest) {
     if (!probeResult.success) {
       console.warn('[NodeRegister] Node probe failed', { ip, port, error: probeResult.error })
       return NextResponse.json(
-        {
-          error: 'Could not connect to node. Please ensure your node is running and accessible.',
-          details: probeResult.error
-        },
+        { error: 'Could not connect to node. Please ensure your node is running and accessible.' },
         { status: 422 }
       )
     }
@@ -166,7 +168,7 @@ export async function POST(request: NextRequest) {
     if (insertError) {
       console.error('[NodeRegister] Insert failed', { error: insertError })
       return NextResponse.json(
-        { error: 'Failed to register node', details: insertError.message },
+        { error: 'Failed to register node' },
         { status: 500 }
       )
     }

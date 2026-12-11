@@ -1,64 +1,34 @@
-import { createClient } from '@/lib/supabase/server';
+import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { getChain } from '@atlasp2p/config';
+import { isInternalRequest } from '@/lib/security';
 
 /**
- * Create network snapshot for historical tracking
+ * Create a network snapshot (manual fallback).
  *
- * DEPRECATED: Snapshots are now created automatically by the crawler service.
- * This endpoint remains as a manual fallback/recovery mechanism.
+ * The crawler normally saves snapshots after each crawl pass.
  *
- * The crawler calls create_network_snapshot() after each crawl pass,
- * which automatically deduplicates to hourly intervals.
- *
- * Manual usage (if needed): curl -X POST http://localhost:4000/api/cron/snapshots
+ * Usage: curl -X POST -H "Authorization: Bearer $CRON_SECRET" http://localhost:4000/api/cron/snapshots
  */
 export async function POST(request: NextRequest) {
-  // Optional: Add authorization header check
-  const authHeader = request.headers.get('authorization');
-  const cronSecret = process.env.CRON_SECRET;
-
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+  if (!isInternalRequest(request, process.env.CRON_SECRET, process.env.SUPABASE_SERVICE_ROLE_KEY)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const supabase = await createClient();
-  const chain = getChain();
+  // save_network_snapshot is executable by service_role only
+  const { error } = await createAdminClient()
+    .rpc('save_network_snapshot', { p_chain: getChain() });
 
-  try {
-    // Call database function to create snapshot
-    const { data, error } = await supabase
-      .rpc('create_network_snapshot', { p_chain: chain });
-
-    if (error) {
-      return NextResponse.json(
-        { error: 'Failed to create snapshot', details: error.message },
-        { status: 500 }
-      );
-    }
-
-    // Check if snapshot was created (empty array means duplicate)
-    if (!data || data.length === 0) {
-      return NextResponse.json({
-        success: true,
-        message: 'Snapshot already exists for this time',
-        timestamp: new Date().toISOString(),
-      });
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: 'Snapshot created',
-      timestamp: data[0].snapshot_ts,
-      totalNodes: data[0].total_nodes_count,
-      onlineNodes: data[0].online_nodes_count,
-    });
-  } catch (error) {
-    return NextResponse.json(
-      { error: 'Internal server error', details: error instanceof Error ? error.message : 'Unknown error' },
-      { status: 500 }
-    );
+  if (error) {
+    console.error('[cron/snapshots] Failed:', error.message);
+    return NextResponse.json({ error: 'Failed to create snapshot' }, { status: 500 });
   }
+
+  return NextResponse.json({
+    success: true,
+    message: 'Snapshot created',
+    timestamp: new Date().toISOString(),
+  });
 }
 
 /**
@@ -83,7 +53,7 @@ export async function GET() {
         count: 0,
       });
     }
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to fetch snapshot' }, { status: 500 });
   }
 
   return NextResponse.json({

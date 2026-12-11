@@ -155,8 +155,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: 'Failed to create verification',
-        code: VerificationErrorCode.CREATE_FAILED,
-        details: createError.message
+        code: VerificationErrorCode.CREATE_FAILED
       },
       { status: 500 }
     )

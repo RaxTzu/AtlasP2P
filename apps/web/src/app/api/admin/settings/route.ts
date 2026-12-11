@@ -71,12 +71,8 @@ export async function GET(request: NextRequest) {
 
 // PUT /api/admin/settings - Update a setting
 export async function PUT(request: NextRequest) {
-  console.log('[Settings PUT] Handler started');
-
   const supabase = await createClient();
   const adminClient = createAdminClient();
-
-  console.log('[Settings PUT] Clients created');
 
   // Check authentication
   const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -91,33 +87,20 @@ export async function PUT(request: NextRequest) {
   }
 
   try {
-    console.log('[Settings PUT] Starting...');
-    const body = await request.json();
-    const { key, value } = body;
-    console.log('[Settings PUT] Key:', key, 'Value:', value);
+    const { key, value } = await request.json();
 
     if (!key) {
       return NextResponse.json({ error: 'Setting key is required' }, { status: 400 });
     }
 
     // Get current value for audit log
-    console.log('[Settings PUT] Fetching current value...');
-    const { data: currentSetting, error: fetchError } = await adminClient
+    const { data: currentSetting } = await adminClient
       .from('admin_settings')
       .select('value')
       .eq('key', key)
       .single();
 
-    if (fetchError) {
-      console.log('[Settings PUT] Fetch error:', fetchError);
-    }
-    console.log('[Settings PUT] Current value:', currentSetting?.value);
-
-    // Update the setting using RLS-bypassing function
-    console.log('[Settings PUT] Updating setting...');
-    console.log('[Settings PUT] Value:', value, 'type:', typeof value);
-
-    // Use RPC function to bypass RLS (function runs with SECURITY DEFINER)
+    // update_admin_setting is SECURITY DEFINER and only executable by service_role
     const { data: updatedSetting, error } = await adminClient
       .rpc('update_admin_setting', {
         p_key: key,
@@ -125,21 +108,12 @@ export async function PUT(request: NextRequest) {
         p_updated_by: user.id,
       });
 
-    console.log('[Settings PUT] Update response - data:', updatedSetting, 'error:', error);
-
     if (error) {
-      console.error('[Settings PUT] RPC error:', error.code, error.message, error.details);
-      console.error('[Settings PUT] Full error object:', JSON.stringify(error));
-      // Check for "Setting not found" error from function
       if (error.message?.includes('Setting not found')) {
         return NextResponse.json({ error: 'Setting not found' }, { status: 404 });
       }
-      // Throw a proper Error object with the error details
-      const errorMsg = error.message || error.hint || error.details || 'Database update failed';
-      throw new Error(errorMsg);
+      throw new Error(error.message || 'Database update failed');
     }
-
-    console.log('[Settings PUT] Setting updated successfully:', key, updatedSetting?.id);
 
     // Log the change (don't let logging failure break the save)
     try {
@@ -157,7 +131,6 @@ export async function PUT(request: NextRequest) {
       );
     } catch (logError) {
       console.error('Failed to log admin action:', logError);
-      // Continue anyway - the setting was saved
     }
 
     // Clear the settings cache so changes take effect immediately
@@ -168,20 +141,10 @@ export async function PUT(request: NextRequest) {
       success: true,
       setting: updatedSetting,
     });
-  } catch (error: any) {
-    // Comprehensive error logging
-    console.error('[Settings PUT] Caught error type:', typeof error);
-    console.error('[Settings PUT] Error name:', error?.name);
-    console.error('[Settings PUT] Error message:', error?.message);
-    console.error('[Settings PUT] Error code:', error?.code);
-    console.error('[Settings PUT] Error details:', error?.details);
-    console.error('[Settings PUT] Error hint:', error?.hint);
-    console.error('[Settings PUT] Error stack:', error?.stack);
-    console.error('[Settings PUT] Error keys:', error ? Object.keys(error) : 'null');
-    console.error('[Settings PUT] Full error:', JSON.stringify(error, Object.getOwnPropertyNames(error)));
-
-    const errorMessage = error?.message || error?.code || error?.name || 'Unknown error';
-    return NextResponse.json({ error: errorMessage }, { status: 500 });
+  } catch (error) {
+    // Log the message only: setting values can be secrets
+    console.error('[Settings PUT] Failed:', error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: 'Failed to update setting' }, { status: 500 });
   }
 }
 

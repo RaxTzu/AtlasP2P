@@ -298,7 +298,8 @@ def load_config() -> CrawlerConfig:
     # Alerts configuration
     alerts_enabled = os.getenv("ALERTS_ENABLED", "true").lower() in ("true", "1", "yes")
     web_app_url = os.getenv("WEB_APP_URL", "http://localhost:4000")
-    alerts_api_key = os.getenv("ALERTS_PROCESS_KEY")
+    # /api/alerts/process fails closed; fall back to the service role key the web app also accepts
+    alerts_api_key = os.getenv("ALERTS_PROCESS_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
 
     return CrawlerConfig(
         chain=chain,
