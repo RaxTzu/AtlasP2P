@@ -168,7 +168,7 @@ Terminal (foreground)
 # 1. Start database services (in background)
 make docker-dev  # Starts all services
 # OR manually start only DB + Supabase services:
-# docker compose -f docker-compose.yml up -d db kong auth rest meta
+# docker compose -f docker-compose.yml up -d db kong auth rest
 
 # 2. Run migrations
 make migrate

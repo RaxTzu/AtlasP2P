@@ -21,8 +21,9 @@ DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dashboard_user'
 DO $$ BEGIN GRANT anon TO authenticator; EXCEPTION WHEN OTHERS THEN NULL; END $$;
 DO $$ BEGIN GRANT authenticated TO authenticator; EXCEPTION WHEN OTHERS THEN NULL; END $$;
 DO $$ BEGIN GRANT service_role TO authenticator; EXCEPTION WHEN OTHERS THEN NULL; END $$;
-DO $$ BEGIN GRANT supabase_admin TO authenticator; EXCEPTION WHEN OTHERS THEN NULL; END $$;
-DO $$ BEGIN GRANT supabase_auth_admin TO authenticator; EXCEPTION WHEN OTHERS THEN NULL; END $$;
+-- SECURITY: authenticator (PostgREST) must only switch to anon/authenticated/service_role.
+-- Never grant it supabase_admin or supabase_auth_admin: a JWT whose role claim names
+-- one of those would make PostgREST run requests as that role (superuser / auth owner).
 DO $$ BEGIN GRANT ALL ON DATABASE postgres TO dashboard_user; EXCEPTION WHEN OTHERS THEN NULL; END $$;
 DO $$ BEGIN GRANT ALL ON SCHEMA public TO dashboard_user; EXCEPTION WHEN OTHERS THEN NULL; END $$;
 DO $$ BEGIN GRANT ALL ON ALL TABLES IN SCHEMA public TO dashboard_user; EXCEPTION WHEN OTHERS THEN NULL; END $$;

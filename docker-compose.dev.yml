@@ -49,6 +49,24 @@ services:
   # DEV-ONLY SERVICES
   # ===========================================
 
+  # Postgres Meta - backend for Studio (dev only)
+  # SECURITY: meta's /query endpoint runs arbitrary SQL as a superuser with no
+  # auth. Never run it in production and never expose it via Kong/Caddy.
+  meta:
+    image: supabase/postgres-meta:v0.84.2
+    container_name: atlasp2p-meta
+    environment:
+      PG_META_PORT: 8080
+      PG_META_DB_HOST: db
+      PG_META_DB_PORT: 5432
+      PG_META_DB_NAME: ${POSTGRES_DB}
+      PG_META_DB_USER: postgres
+      PG_META_DB_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
   # Supabase Studio - Database admin UI
   studio:
     image: supabase/studio:20241202-71e5240

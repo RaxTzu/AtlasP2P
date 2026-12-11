@@ -36,21 +36,6 @@ services:
   # ===========================================
   # SUPABASE SERVICES (Internal Only)
   # ===========================================
-  meta:
-    image: supabase/postgres-meta:v0.84.2
-    container_name: atlasp2p-meta
-    environment:
-      PG_META_PORT: 8080
-      PG_META_DB_HOST: db
-      PG_META_DB_PORT: 5432
-      PG_META_DB_NAME: ${POSTGRES_DB}
-      PG_META_DB_USER: postgres
-      PG_META_DB_PASSWORD: ${POSTGRES_PASSWORD}
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
-
   rest:
     image: postgrest/postgrest:v12.2.3
     container_name: atlasp2p-rest

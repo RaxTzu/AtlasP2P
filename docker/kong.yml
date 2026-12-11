@@ -65,23 +65,7 @@ services:
           credentials: true
           max_age: 3600
 
-  # Postgres Meta
-  - name: meta
-    url: http://meta:8080/
-    routes:
-      - name: meta-all
-        strip_path: true
-        paths:
-          - /pg/
-    plugins:
-      - name: cors
-        config:
-          origins:
-            - "*"
-          methods:
-            - GET
-            - POST
-            - PUT
-            - PATCH
-            - DELETE
-          credentials: true
+  # NOTE: Do NOT route postgres-meta (meta:8080) through Kong. Its /query
+  # endpoint runs arbitrary SQL as a database superuser and has no auth of its
+  # own, so any public route to it is unauthenticated superuser SQL. Studio
+  # (dev only) talks to meta directly on the internal Docker network.
