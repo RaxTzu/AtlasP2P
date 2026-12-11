@@ -335,9 +335,10 @@ export function isInternalRequest(request: NextRequest, ...secrets: (string | un
  * Get the client IP address from proxy headers.
  *
  * Trust order: CF-Connecting-IP (the proxy drops it unless the request comes
- * from Cloudflare, see docker/Caddyfile*), then X-Real-IP and the first
- * X-Forwarded-For entry (both overwritten by Caddy). Ports are stripped and
- * the result is validated, so the value is safe to use in queries.
+ * from Cloudflare, see docker/Caddyfile*), then the first X-Forwarded-For
+ * entry (Caddy always overwrites it), then X-Real-IP (not set by every Caddy
+ * block, so last). Ports are stripped and the result is validated, so the
+ * value is safe to use in queries.
  *
  * @param request - Next.js request object
  * @returns IP address string, or 'unknown'
@@ -345,8 +346,8 @@ export function isInternalRequest(request: NextRequest, ...secrets: (string | un
 export function getClientIP(request: NextRequest): string {
   const candidates = [
     request.headers.get('cf-connecting-ip'),
-    request.headers.get('x-real-ip'),
     request.headers.get('x-forwarded-for')?.split(',')[0],
+    request.headers.get('x-real-ip'),
   ];
 
   for (const raw of candidates) {
